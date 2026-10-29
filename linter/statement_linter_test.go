@@ -82,6 +82,132 @@ sub foo {
 	})
 }
 
+func TestLintBlockScopedDeclareStatement(t *testing.T) {
+	t.Run("pass", func(t *testing.T) {
+		input := `
+sub foo {
+	declare block var.item1 STRING;
+	declare block var.item2 INTEGER = 1;
+
+	set var.item1 = "1";
+	set var.item2 = 2;
+}`
+		assertNoError(t, input)
+	})
+
+	t.Run("variable name does not start with var.", func(t *testing.T) {
+		input := `
+sub foo {
+	declare block some.item1 STRING;
+}`
+		assertError(t, input)
+	})
+
+	t.Run("block scoped variable is visible in a nested block", func(t *testing.T) {
+		input := `
+sub foo {
+	if (req.http.Foo) {
+		declare block var.item1 STRING;
+		if (req.http.Bar) {
+			set var.item1 = "1";
+		}
+	}
+}`
+		assertNoError(t, input)
+	})
+
+	t.Run("block scoped variable is undefined after the block ends", func(t *testing.T) {
+		input := `
+sub foo {
+	if (req.http.Foo) {
+		declare block var.item1 STRING;
+		set var.item1 = "1";
+	}
+	set req.http.Bar = var.item1;
+}`
+		assertError(t, input)
+	})
+
+	t.Run("local scoped variable is still visible after the block ends", func(t *testing.T) {
+		input := `
+sub foo {
+	if (req.http.Foo) {
+		declare local var.item1 STRING;
+		set var.item1 = "1";
+	}
+	set req.http.Bar = var.item1;
+}`
+		assertNoError(t, input)
+	})
+
+	t.Run("the same name may be reused in sibling blocks", func(t *testing.T) {
+		input := `
+sub foo {
+	if (req.http.Foo) {
+		declare block var.item1 STRING;
+		set var.item1 = "1";
+	}
+	if (req.http.Bar) {
+		declare block var.item1 STRING;
+		set var.item1 = "2";
+	}
+}`
+		assertNoError(t, input)
+	})
+
+	t.Run("redeclaring a visible variable is still an error", func(t *testing.T) {
+		input := `
+sub foo {
+	declare local var.item1 STRING;
+	if (req.http.Foo) {
+		declare block var.item1 STRING;
+		set var.item1 = "1";
+	}
+}`
+		assertError(t, input)
+	})
+
+	t.Run("unused block scoped variable is reported", func(t *testing.T) {
+		input := `
+sub foo {
+	if (req.http.Foo) {
+		declare block var.item1 STRING;
+	}
+}`
+		assertErrorWithSeverity(t, input, WARNING)
+	})
+
+	t.Run("switch cases share the scope of the switch statement", func(t *testing.T) {
+		input := `
+sub foo {
+	switch (req.http.Foo) {
+	case "1":
+		declare block var.item1 STRING;
+		set var.item1 = "1";
+		fallthrough;
+	case "2":
+		set var.item1 = "2";
+		break;
+	}
+}`
+		assertNoError(t, input)
+	})
+
+	t.Run("block scoped variable does not leak out of the switch statement", func(t *testing.T) {
+		input := `
+sub foo {
+	switch (req.http.Foo) {
+	case "1":
+		declare block var.item1 STRING;
+		set var.item1 = "1";
+		break;
+	}
+	set req.http.Bar = var.item1;
+}`
+		assertError(t, input)
+	})
+}
+
 func TestLintSetStatement(t *testing.T) {
 	t.Run("pass", func(t *testing.T) {
 		input := `

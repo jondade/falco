@@ -171,6 +171,18 @@ func (l *Linter) lintUnusedVariables(ctx *context.Context) {
 	}
 }
 
+// lintUnusedBlockScopedVariables ends the current block scope and reports the
+// block scoped variables which were never accessed inside it. Function scoped
+// variables are reported by lintUnusedVariables when the subroutine ends.
+func (l *Linter) lintUnusedBlockScopedVariables(ctx *context.Context) {
+	for _, v := range ctx.PopBlockScope() {
+		if v.Object.IsUsed {
+			continue
+		}
+		l.Error(UnusedVariable(v.Object.Meta, v.Key).Match(UNUSED_VARIABLE))
+	}
+}
+
 func (l *Linter) lintUnusedGotos(ctx *context.Context) {
 	for _, s := range ctx.Gotos {
 		if s.IsUsed {

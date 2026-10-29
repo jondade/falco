@@ -67,6 +67,10 @@ func (l *Linter) lintBlockStatement(block *ast.BlockStatement, ctx *context.Cont
 	l.ignore.SetupBlockStatement(block.GetMeta())
 	defer l.ignore.TeardownBlockStatement(block.GetMeta())
 
+	// Variables declared with "declare block" only live inside these braces
+	ctx.PushBlockScope()
+	defer l.lintUnusedBlockScopedVariables(ctx)
+
 	statements := l.resolveIncludeStatements(block.Statements, ctx, false)
 	for _, stmt := range statements {
 		func(v ast.Statement, c *context.Context) {
@@ -82,7 +86,7 @@ func (l *Linter) lintBlockStatement(block *ast.BlockStatement, ctx *context.Cont
 func (l *Linter) lintDeclareStatement(stmt *ast.DeclareStatement, ctx *context.Context) types.Type {
 	// Validate variable syntax
 	if !isValidVariableName(stmt.Name.Value) {
-		l.Error(InvalidName(stmt.Name.GetMeta(), stmt.Name.Value, "declare local").Match(DECLARE_STATEMENT_SYNTAX))
+		l.Error(InvalidName(stmt.Name.GetMeta(), stmt.Name.Value, "declare "+stmt.ScopeKeyword()).Match(DECLARE_STATEMENT_SYNTAX))
 	}
 	// user defined variable must start with "var."
 	if !strings.HasPrefix(stmt.Name.Value, "var.") {
@@ -104,7 +108,13 @@ func (l *Linter) lintDeclareStatement(stmt *ast.DeclareStatement, ctx *context.C
 		l.Error(err.Match(DECLARE_STATEMENT_INVALID_TYPE))
 	}
 
-	if err := ctx.Declare(stmt.Name.Value, vt, stmt.GetMeta()); err != nil {
+	// "declare block" scopes the variable to the nearest enclosing braces,
+	// "declare local" scopes it to the whole subroutine.
+	declare := ctx.Declare
+	if stmt.IsBlockScoped() {
+		declare = ctx.DeclareBlockScoped
+	}
+	if err := declare(stmt.Name.Value, vt, stmt.GetMeta()); err != nil {
 		err := &LintError{
 			Severity: ERROR,
 			Token:    stmt.Name.GetMeta().Token,
@@ -316,6 +326,11 @@ func (l *Linter) lintSwitchStatement(stmt *ast.SwitchStatement, ctx *context.Con
 			})
 		}
 	}
+
+	// All cases share the braces of the switch statement, so block scoped
+	// variables declared in one case live until the switch ends
+	ctx.PushBlockScope()
+	defer l.lintUnusedBlockScopedVariables(ctx)
 
 	for _, c := range stmt.Cases {
 		for _, s := range c.Statements {

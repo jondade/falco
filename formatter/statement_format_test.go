@@ -167,6 +167,30 @@ func TestFormatDeclareStatement(t *testing.T) {
 }
 `,
 		},
+		{
+			name: "block scoped declaration",
+			input: `sub vcl_recv {
+	declare block var.FOO STRING;
+	declare block var.BAR INTEGER = 1;
+}
+`,
+			expect: `sub vcl_recv {
+  declare block var.FOO STRING;
+  declare block var.BAR INTEGER = 1;
+}
+`,
+		},
+		{
+			name: "block scoped declaration with comments",
+			input: `sub vcl_recv {
+	declare /* before_block */ block /* after_block */ var.FOO /* after_name */ STRING /* after_type */ ;
+}
+`,
+			expect: `sub vcl_recv {
+  declare /* before_block */ block /* after_block */ var.FOO /* after_name */ STRING /* after_type */;
+}
+`,
+		},
 	}
 
 	for _, tt := range tests {

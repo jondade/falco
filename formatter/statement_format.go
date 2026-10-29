@@ -156,7 +156,7 @@ func (f *Formatter) formatBlockStatement(stmt *ast.BlockStatement) string {
 	return trimMultipleLineFeeds(buf.String())
 }
 
-// Format declare local variable statement
+// Format declare local/block variable statement
 func (f *Formatter) formatDeclareStatement(stmt *ast.DeclareStatement) string {
 	buf := bufferPool.Get().(*bytes.Buffer) // nolint:errcheck
 	defer bufferPool.Put(buf)
@@ -166,7 +166,7 @@ func (f *Formatter) formatDeclareStatement(stmt *ast.DeclareStatement) string {
 	if v := f.formatComment(stmt.Infix, " ", 0); v != "" {
 		buf.WriteString(v)
 	}
-	buf.WriteString("local " + stmt.Name.String())
+	buf.WriteString(stmt.ScopeKeyword() + " " + stmt.Name.String())
 	buf.WriteString(" " + stmt.ValueType.String())
 	if stmt.Value != nil {
 		buf.WriteString(" = ")

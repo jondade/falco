@@ -112,6 +112,18 @@ func TestDeclareStatement(t *testing.T) {
 			},
 			isError: true,
 		},
+		{
+			name: "Block scoped declaration",
+			decl: &ast.DeclareStatement{
+				Name:      &ast.Ident{Value: "var.foo"},
+				ValueType: &ast.Ident{Value: "STRING"},
+				Value:     &ast.String{Value: "Hello, World!"},
+				Scope:     ast.BlockScope,
+			},
+			expect: &value.String{
+				Value: "Hello, World!",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -131,6 +143,149 @@ func TestDeclareStatement(t *testing.T) {
 				return
 			}
 			assertValue(t, tt.name, tt.expect, v)
+		})
+	}
+}
+
+func TestBlockScopedDeclareStatement(t *testing.T) {
+	tests := []struct {
+		name       string
+		vcl        string
+		assertions map[string]value.Value
+		isError    bool
+	}{
+		{
+			name: "block scoped variable is readable inside its block",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				if (req.url ~ "^/foo") {
+					declare block var.item STRING = "inside";
+					set req.http.X-Item = var.item;
+				}
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.X-Item": &value.String{Value: "inside"},
+			},
+		},
+		{
+			name: "block scoped variable is readable in a nested block",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				if (req.url ~ "^/foo") {
+					declare block var.item STRING = "outer";
+					if (req.url ~ "^/foo") {
+						set req.http.X-Item = var.item;
+					}
+				}
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.X-Item": &value.String{Value: "outer"},
+			},
+		},
+		{
+			name: "block scoped variable is dropped after its block ends",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				if (req.url ~ "^/foo") {
+					declare block var.item STRING = "inside";
+					set req.http.X-Item = var.item;
+				}
+				set req.http.X-Leaked = var.item;
+			}`,
+			isError: true,
+		},
+		{
+			name: "local scoped variable survives the block it is declared in",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				if (req.url ~ "^/foo") {
+					declare local var.item STRING = "inside";
+				}
+				set req.http.X-Item = var.item;
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.X-Item": &value.String{Value: "inside"},
+			},
+		},
+		{
+			name: "the same name may be reused in sibling blocks",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				if (req.url ~ "^/foo") {
+					declare block var.item STRING = "first";
+					set req.http.X-First = var.item;
+				}
+				if (req.url ~ "^/foo") {
+					declare block var.item STRING = "second";
+					set req.http.X-Second = var.item;
+				}
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.X-First":  &value.String{Value: "first"},
+				"req.http.X-Second": &value.String{Value: "second"},
+			},
+		},
+		{
+			name: "a block scoped variable shadows the outer one only inside the block",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				declare local var.item STRING = "outer";
+				if (req.url ~ "^/foo") {
+					declare block var.item STRING = "inner";
+					set req.http.X-Inner = var.item;
+				}
+				set req.http.X-Outer = var.item;
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.X-Inner": &value.String{Value: "inner"},
+				"req.http.X-Outer": &value.String{Value: "outer"},
+			},
+		},
+		{
+			name: "switch cases share the scope of the switch statement",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				set req.http.X-Control = "1";
+				switch (req.http.X-Control) {
+				case "1":
+					declare block var.item STRING = "matched";
+					fallthrough;
+				case "2":
+					set req.http.X-Item = var.item;
+					break;
+				}
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.X-Item": &value.String{Value: "matched"},
+			},
+		},
+		{
+			name: "block scoped variable does not leak out of the switch statement",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				set req.http.X-Control = "1";
+				switch (req.http.X-Control) {
+				case "1":
+					declare block var.item STRING = "matched";
+					break;
+				}
+				set req.http.X-Leaked = var.item;
+			}`,
+			isError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertInterpreter(t, tt.vcl, context.RecvScope, tt.assertions, tt.isError)
 		})
 	}
 }

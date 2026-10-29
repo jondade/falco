@@ -107,8 +107,11 @@ call <comment> <subroutine_name> <comment>; <comment>
 
 ```
 <comment>
-declare <comment> local <comment> <variable_name> <comment> <variable_type> <comment>; <comment>
+declare <comment> local|block <comment> <variable_name> <comment> <variable_type> <comment>; <comment>
 ```
+
+`local` scopes the variable to the whole subroutine, `block` scopes it to the nearest
+enclosing braces.
 
 ## Error Statement
 

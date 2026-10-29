@@ -365,12 +365,15 @@ func (p *Parser) ParseDeclareStatement() (*ast.DeclareStatement, error) {
 		Meta: p.curToken,
 	}
 
-	// Declare Syntax is declare [IDENT:"local"] [IDENT:variable name] [IDENT:VCL type] [= Expression]?
+	// Declare Syntax is declare [IDENT:"local"|"block"] [IDENT:variable name] [IDENT:VCL type] [= Expression]?
 	if !p.ExpectPeek(token.IDENT) {
 		return nil, errors.WithStack(UnexpectedToken(p.peekToken, "IDENT"))
 	}
-	if p.curToken.Token.Literal != "local" {
-		return nil, errors.WithStack(UnexpectedToken(p.curToken, "local"))
+	switch p.curToken.Token.Literal {
+	case ast.LocalScope, ast.BlockScope:
+		stmt.Scope = p.curToken.Token.Literal
+	default:
+		return nil, errors.WithStack(UnexpectedToken(p.curToken, ast.LocalScope, ast.BlockScope))
 	}
 	SwapLeadingInfix(p.curToken, stmt.Meta)
 

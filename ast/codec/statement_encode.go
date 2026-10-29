@@ -88,6 +88,7 @@ func (c *Encoder) encodeDeclareStatement(stmt *ast.DeclareStatement) *Frame {
 	defer encodePool.Put(w)
 	w.Reset()
 
+	w.Write(c.encodeIdent(&ast.Ident{Value: stmt.ScopeKeyword()}).Encode())
 	w.Write(c.encodeIdent(stmt.Name).Encode())
 	w.Write(c.encodeIdent(stmt.ValueType).Encode())
 	if stmt.Value != nil {

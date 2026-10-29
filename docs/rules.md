@@ -536,13 +536,17 @@ Syntax error on `declare` statement.
 Statement syntax is:
 
 ```vcl
-declare local (?<variable_name>var\.[a-zA-Z0-9_]+) (?<variable_type>(STRING|INTEGER|BOOL|FLOAT|BACKEND|ACL|RTIME|REGEX)>;
+declare (local|block) (?<variable_name>var\.[a-zA-Z0-9_]+) (?<variable_type>(STRING|INTEGER|BOOL|FLOAT|BACKEND|ACL|RTIME|REGEX)>;
 ```
+
+`local` scopes the variable to the whole subroutine, `block` scopes it to the nearest
+enclosing braces.
 
 For example:
 
 ```vcl
 declare local var.exampleString STRING;
+declare block var.exampleBlockString STRING;
 ```
 
 Fastly document: https://developer.fastly.com/reference/vcl/variables/#user-defined-variables

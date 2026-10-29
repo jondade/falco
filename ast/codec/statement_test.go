@@ -63,6 +63,7 @@ sub vcl_recv {
 								&ast.DeclareStatement{
 									Name:      &ast.Ident{Value: "var.V"},
 									ValueType: &ast.Ident{Value: "STRING"},
+									Scope:     "local",
 								},
 							},
 						},
@@ -123,6 +124,7 @@ sub vcl_recv {
 							Name:      &ast.Ident{Value: "var.V"},
 							ValueType: &ast.Ident{Value: "STRING"},
 							Value:     nil,
+							Scope:     "local",
 						},
 					},
 				},
@@ -142,6 +144,47 @@ sub vcl_recv {
 							Name:      &ast.Ident{Value: "var.V"},
 							ValueType: &ast.Ident{Value: "STRING"},
 							Value:     &ast.String{Value: "hello"},
+							Scope:     "local",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "block scoped declare statement",
+			input: `
+sub vcl_recv {
+	declare block var.V STRING;
+}`,
+			expect: &ast.SubroutineDeclaration{
+				Name: &ast.Ident{Value: "vcl_recv"},
+				Block: &ast.BlockStatement{
+					Statements: []ast.Statement{
+						&ast.DeclareStatement{
+							Name:      &ast.Ident{Value: "var.V"},
+							ValueType: &ast.Ident{Value: "STRING"},
+							Value:     nil,
+							Scope:     "block",
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "block scoped declare statement with value",
+			input: `
+sub vcl_recv {
+	declare block var.V STRING = "hello";
+}`,
+			expect: &ast.SubroutineDeclaration{
+				Name: &ast.Ident{Value: "vcl_recv"},
+				Block: &ast.BlockStatement{
+					Statements: []ast.Statement{
+						&ast.DeclareStatement{
+							Name:      &ast.Ident{Value: "var.V"},
+							ValueType: &ast.Ident{Value: "STRING"},
+							Value:     &ast.String{Value: "hello"},
+							Scope:     "block",
 						},
 					},
 				},

@@ -348,7 +348,7 @@ func (i *Interpreter) validateAndSetParameters(sub *ast.SubroutineDeclaration, a
 				err.Error(),
 			)
 		}
-		i.localVars[param.Name.Value] = converted
+		i.localVars.Bind(param.Name.Value, converted)
 	}
 
 	return nil

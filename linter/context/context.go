@@ -46,6 +46,15 @@ type Accessor struct {
 	Deprecated bool
 }
 
+// DeclaredVariable points at a variable which has been declared by a declare statement.
+type DeclaredVariable struct {
+	// Key is the last path component of the name, "foo" for "var.foo"
+	Key    string
+	Object *Object
+
+	parent *Object
+}
+
 type Context struct {
 	// private fields
 	curMode        int
@@ -55,6 +64,9 @@ type Context struct {
 	Variables      Variables
 	resolver       resolver.Resolver
 	fastlySnippets *snippet.Snippets
+	// blockScopes holds the variables declared with "declare block" per enclosing
+	// block, innermost last, so they can be dropped when the block ends.
+	blockScopes [][]DeclaredVariable
 
 	// public fields
 	Acls              map[string]*types.Acl
@@ -135,6 +147,7 @@ func (c *Context) Restore() *Context {
 
 	// clear local variables
 	delete(c.Variables, "var")
+	c.blockScopes = nil
 	// clear local goto definitions
 	c.Gotos = make(map[string]*types.Goto)
 
@@ -499,18 +512,37 @@ func (c *Context) Set(name string) (types.Type, error) {
 }
 
 func (c *Context) Declare(name string, valueType types.Type, m *ast.Meta) error {
+	_, err := c.declare(name, valueType, m)
+	return err
+}
+
+// DeclareBlockScoped declares a variable via "declare block" so it only lives until
+// the nearest enclosing braces end. Outside of any block it behaves like Declare.
+func (c *Context) DeclareBlockScoped(name string, valueType types.Type, m *ast.Meta) error {
+	v, err := c.declare(name, valueType, m)
+	if err != nil {
+		return err
+	}
+	if len(c.blockScopes) > 0 {
+		last := len(c.blockScopes) - 1
+		c.blockScopes[last] = append(c.blockScopes[last], v)
+	}
+	return nil
+}
+
+func (c *Context) declare(name string, valueType types.Type, m *ast.Meta) (DeclaredVariable, error) {
 	if _, err := c.Get(name); err == nil {
 		// If error is nil, variable already defined
-		return fmt.Errorf(`variable "%s" is already declared`, name)
+		return DeclaredVariable{}, fmt.Errorf(`variable "%s" is already declared`, name)
 	}
 
 	first, remains := splitName(name)
 
 	// declaration syntax for variables is:
-	// declare local var.variableName [type]
+	// declare local|block var.variableName [type]
 	// which means that they must be prefixed with var.
 	if first != "var" {
-		return fmt.Errorf(`variable "%s" declaration error: variable must be prefixed with 'var.'`, name)
+		return DeclaredVariable{}, fmt.Errorf(`variable "%s" declaration error: variable must be prefixed with 'var.'`, name)
 	}
 
 	obj, ok := c.Variables[first]
@@ -522,7 +554,10 @@ func (c *Context) Declare(name string, valueType types.Type, m *ast.Meta) error 
 		c.Variables[first] = obj
 	}
 
+	declared := DeclaredVariable{parent: obj}
 	for _, key := range remains {
+		declared.parent = obj
+		declared.Key = key
 		if v, ok := obj.Items[key]; !ok {
 			// Newly assign object
 			obj.Items[key] = &Object{
@@ -541,8 +576,30 @@ func (c *Context) Declare(name string, valueType types.Type, m *ast.Meta) error 
 		Unset:  false,
 		Scopes: c.curMode,
 	}
+	declared.Object = obj
 
-	return nil
+	return declared, nil
+}
+
+// PushBlockScope starts a new block scope, entered on the opening brace of a block.
+func (c *Context) PushBlockScope() {
+	c.blockScopes = append(c.blockScopes, nil)
+}
+
+// PopBlockScope drops the variables which were declared with "declare block" inside
+// the block that is ending and returns them so the caller can report unused ones.
+func (c *Context) PopBlockScope() []DeclaredVariable {
+	if len(c.blockScopes) == 0 {
+		return nil
+	}
+
+	declared := c.blockScopes[len(c.blockScopes)-1]
+	c.blockScopes = c.blockScopes[:len(c.blockScopes)-1]
+	for _, v := range declared {
+		delete(v.parent.Items, v.Key)
+	}
+
+	return declared
 }
 
 func (c *Context) Unset(name string) error {

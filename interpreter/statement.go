@@ -28,11 +28,27 @@ func nopSeekCloser(r io.ReadSeeker) io.ReadSeekCloser {
 	return _nopSeekCloser{r}
 }
 
-// nolint: gocognit
+// ProcessBlockStatement runs the statements of a braced block in its own block scope
+// so that variables declared with "declare block" are dropped when the block ends.
 func (i *Interpreter) ProcessBlockStatement(
 	statements []ast.Statement,
 	ds DebugState,
 	isReturnAsValue bool, // if true indicates return statement may return value.Value in functional subroutine
+) (value.Value, State, DebugState, error) {
+
+	i.localVars.PushScope()
+	defer i.localVars.PopScope()
+
+	return i.processStatements(statements, ds, isReturnAsValue)
+}
+
+// processStatements runs statements inside the block scope which is already open.
+// Switch cases use it directly because every case shares the braces of the switch.
+// nolint: gocognit
+func (i *Interpreter) processStatements(
+	statements []ast.Statement,
+	ds DebugState,
+	isReturnAsValue bool,
 ) (value.Value, State, DebugState, error) {
 
 	var err error
@@ -214,7 +230,13 @@ func (i *Interpreter) ProcessBlockStatement(
 }
 
 func (i *Interpreter) ProcessDeclareStatement(stmt *ast.DeclareStatement) error {
-	if err := i.localVars.Declare(stmt.Name.Value, stmt.ValueType.Value); err != nil {
+	// "declare block" scopes the variable to the nearest enclosing braces,
+	// "declare local" scopes it to the whole subroutine.
+	declare := i.localVars.Declare
+	if stmt.IsBlockScoped() {
+		declare = i.localVars.DeclareBlockScoped
+	}
+	if err := declare(stmt.Name.Value, stmt.ValueType.Value); err != nil {
 		return errors.WithStack(err)
 	}
 
@@ -734,6 +756,11 @@ func (i *Interpreter) ProcessSwitchStatement(
 			expr.Type(),
 		))
 	}
+	// All cases share the braces of the switch statement, so block scoped
+	// variables declared in one case live until the switch ends
+	i.localVars.PushScope()
+	defer i.localVars.PopScope()
+
 	control := &value.String{Value: expr.String()}
 	for n := range stmt.Cases {
 		if n == stmt.Default {
@@ -797,7 +824,7 @@ func (i *Interpreter) ProcessCaseStatement(
 	}
 
 	if matched {
-		val, state, _, err := i.ProcessBlockStatement(stmt.Cases[offset].Statements, ds, isReturnAsValue)
+		val, state, _, err := i.processStatements(stmt.Cases[offset].Statements, ds, isReturnAsValue)
 		if err != nil {
 			return value.Null, NONE, false, errors.WithStack(err)
 		}

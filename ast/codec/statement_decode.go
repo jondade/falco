@@ -106,6 +106,12 @@ func (c *Decoder) decodeDeclareStatement() (*ast.DeclareStatement, error) {
 	var err error
 	stmt := &ast.DeclareStatement{}
 
+	scope, err := c.decodeIdent(c.nextFrame())
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	stmt.Scope = scope.Value
+
 	if stmt.Name, err = c.decodeIdent(c.nextFrame()); err != nil {
 		return nil, errors.WithStack(err)
 	}

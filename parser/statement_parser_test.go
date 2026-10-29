@@ -5569,6 +5569,7 @@ sub vcl_recv {
 						},
 						Statements: []ast.Statement{
 							&ast.DeclareStatement{
+								Scope: "local",
 								Meta: &ast.Meta{
 									Token: token.Token{
 										Type:     token.DECLARE,
@@ -5694,6 +5695,7 @@ sub vcl_recv {
 						},
 						Statements: []ast.Statement{
 							&ast.DeclareStatement{
+								Scope: "local",
 								Meta: &ast.Meta{
 									Token: token.Token{
 										Type:     token.DECLARE,
@@ -5837,6 +5839,7 @@ sub vcl_recv {
 						},
 						Statements: []ast.Statement{
 							&ast.DeclareStatement{
+								Scope: "local",
 								Meta: &ast.Meta{
 									Token: token.Token{
 										Type:     token.DECLARE,
@@ -5980,6 +5983,7 @@ sub vcl_recv {
 						},
 						Statements: []ast.Statement{
 							&ast.DeclareStatement{
+								Scope: "local",
 								Meta: &ast.Meta{
 									Token: token.Token{
 										Type:     token.DECLARE,
@@ -6042,6 +6046,66 @@ sub vcl_recv {
 			t.Errorf("%+v", err)
 		}
 		assert(t, vcl, expect)
+	})
+}
+
+func TestParseDeclareStatementScope(t *testing.T) {
+	t.Run("accepts local and block scope", func(t *testing.T) {
+		tests := []struct {
+			input  string
+			expect string
+		}{
+			{input: `declare local var.foo STRING;`, expect: ast.LocalScope},
+			{input: `declare block var.foo STRING;`, expect: ast.BlockScope},
+			{input: `declare local var.foo STRING = "bar";`, expect: ast.LocalScope},
+			{input: `declare block var.foo STRING = "bar";`, expect: ast.BlockScope},
+			{input: `declare /* infix */ block var.foo STRING;`, expect: ast.BlockScope},
+		}
+
+		for _, tt := range tests {
+			vcl, err := New(lexer.NewFromString("sub vcl_recv {\n\t" + tt.input + "\n}")).ParseVCL()
+			if err != nil {
+				t.Errorf("%s: unexpected error %+v", tt.input, err)
+				continue
+			}
+			sub := vcl.Statements[0].(*ast.SubroutineDeclaration)
+			stmt, ok := sub.Block.Statements[0].(*ast.DeclareStatement)
+			if !ok {
+				t.Errorf("%s: statement is not a declare statement", tt.input)
+				continue
+			}
+			if stmt.Scope != tt.expect {
+				t.Errorf("%s: scope mismatch, expect=%s, got=%s", tt.input, tt.expect, stmt.Scope)
+			}
+			if stmt.ScopeKeyword() != tt.expect {
+				t.Errorf("%s: scope keyword mismatch, expect=%s, got=%s", tt.input, tt.expect, stmt.ScopeKeyword())
+			}
+		}
+	})
+
+	t.Run("rejects unknown scope", func(t *testing.T) {
+		for _, input := range []string{
+			`declare global var.foo STRING;`,
+			`declare var.foo STRING;`,
+		} {
+			if _, err := New(lexer.NewFromString("sub vcl_recv {\n\t" + input + "\n}")).ParseVCL(); err == nil {
+				t.Errorf("%s: expects parse error but got nil", input)
+			}
+		}
+	})
+
+	t.Run("renders the scope keyword back", func(t *testing.T) {
+		input := `sub vcl_recv {
+	declare block var.foo STRING;
+}`
+		vcl, err := New(lexer.NewFromString(input)).ParseVCL()
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		sub := vcl.Statements[0].(*ast.SubroutineDeclaration)
+		if got := sub.Block.Statements[0].String(); got != "  declare block var.foo STRING;\n" {
+			t.Errorf("unexpected String() output: %q", got)
+		}
 	})
 }
 

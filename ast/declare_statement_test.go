@@ -45,6 +45,32 @@ declare /* before_local */ local /* before_name */ var.Foo /* after_name */ STRI
 
 	assert(t, declareWithStringValue.String(), expectWithStringValue)
 
+	// Test block scoped declaration
+	declareBlock := &DeclareStatement{
+		Meta: New(T, 0, comments("// leading comment"), comments("// trailing comment"), comments("/* before_block */")),
+		Name: &Ident{
+			Meta:  New(T, 0, comments("/* before_name */"), comments("/* after_name */")),
+			Value: "var.Foo",
+		},
+		ValueType: &Ident{
+			Meta:  New(T, 0, comments(), comments("/* after_type */")),
+			Value: "STRING",
+		},
+		Scope: BlockScope,
+	}
+
+	expectBlock := `// leading comment
+declare /* before_block */ block /* before_name */ var.Foo /* after_name */ STRING /* after_type */; // trailing comment
+`
+
+	assert(t, declareBlock.String(), expectBlock)
+	if !declareBlock.IsBlockScoped() {
+		t.Errorf("block scoped declaration must report IsBlockScoped() == true")
+	}
+	if declare.IsBlockScoped() {
+		t.Errorf("local scoped declaration must report IsBlockScoped() == false")
+	}
+
 	// Test with a string value and comments
 	declareWithStringValueAndComments := &DeclareStatement{
 		Meta: New(T, 0, comments("// leading comment"), comments("// trailing comment"), comments("/* before_local */")),
